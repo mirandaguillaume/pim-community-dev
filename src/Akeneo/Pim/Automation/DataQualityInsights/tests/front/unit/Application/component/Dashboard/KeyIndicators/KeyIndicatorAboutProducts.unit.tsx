@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import {KeyIndicatorAboutProducts} from '@akeneo-pim-community/data-quality-insights/src/application/component/Dashboard';
+import {KeyIndicatorAboutProducts} from '@akeneo-pim-community/data-quality-insights/src/application/component/Dashboard/KeyIndicators/KeyIndicatorAboutProducts';
 import {keyIndicatorsTips} from '@akeneo-pim-community/data-quality-insights/src/application/helper/Dashboard/KeyIndicatorsTips';
 import {KeyIndicatorsProvider} from '@akeneo-pim-community/data-quality-insights/src/application/context/KeyIndicatorsContext';
 import {renderDashboardWithProvider} from '../../../../../utils/render/renderDashboardWithProvider';
