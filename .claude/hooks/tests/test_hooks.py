@@ -100,6 +100,12 @@ class BlockProtectionBypassTest(unittest.TestCase):
             "bash <<'EOF'\ngh api repos/o/r/rulesets/1 -X PUT\nEOF",
             "U=repos/o/r/rulesets/1 && gh api $U -X PUT",
             'gh api "repos/o/r/$NAME/rulesets"',  # a variable can change the target: not a known read
+            'gh api repos/o/r/rule"sets"/1 -X PUT',  # quotes split the keyword in the raw text
+            "gh api repos/o/r/rulesets/1#x -X PUT",  # bash keeps `1#x` as one word; shlex cut it there
+            "wget --post-d='{}' https://api.github.com/repos/o/r/rulesets",  # abbreviated long option
+            "curl -K req.cfg https://api.github.com/repos/o/r/rulesets",  # method hidden in a config file
+            "gh api repos/o/r/rulesets/1 -H 'X-HTTP-Method-Override: PUT'",
+            "ls  # rulesets",  # a keyword the parse cannot see is not a known read
         ]:
             with self.subTest(command=command):
                 self.assertTrue(self.blocked(command))

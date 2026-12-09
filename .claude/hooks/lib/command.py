@@ -24,19 +24,29 @@ HEREDOC_START = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def strip_heredoc_bodies(command: str) -> str:
-    """Drop the body lines of every heredoc and keep the line that opens it."""
-    kept = []
+def split_heredocs(command: str):
+    """Return (the command without heredoc bodies, the list of heredoc bodies)."""
+    kept, bodies, body = [], [], []
     pending = []  # terminators still open, in order: (word, tabs_stripped)
     for line in command.split("\n"):
         if pending:
             word, dash = pending[0]
             if (line.lstrip("\t") if dash else line) == word:
                 pending.pop(0)
+                bodies.append("\n".join(body))
+                body = []
+            else:
+                body.append(line)
             continue
         kept.append(line)
         pending.extend((m.group(3), m.group(1) == "-") for m in HEREDOC_START.finditer(line))
-    return "\n".join(kept)
+    if body:
+        bodies.append("\n".join(body))  # unterminated heredoc: bash reads it to the end
+    return "\n".join(kept), bodies
+
+
+def strip_heredoc_bodies(command: str) -> str:
+    return split_heredocs(command)[0]
 
 
 def simple_commands(command: str):
@@ -46,13 +56,20 @@ def simple_commands(command: str):
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    lexer.commenters = "#"
+    # No shlex comments: shlex cuts `a#b` at the `#`, bash does not. A word starting with `#`
+    # starts a comment instead, handled below (a quoted "#x" is dropped too: callers that judge
+    # safety count what the parse could not see).
+    lexer.commenters = ""
 
-    commands, argv = [], []
+    commands, argv, in_comment = [], [], False
     for token in list(lexer) + ["\n"]:
         if token not in SEPARATORS:
-            argv.append(token)
+            in_comment = in_comment or token.startswith("#")
+            if not in_comment:
+                argv.append(token)
             continue
+        if token == "\n":
+            in_comment = False
         while argv and ASSIGNMENT.match(argv[0]):
             argv.pop(0)
         if argv:
