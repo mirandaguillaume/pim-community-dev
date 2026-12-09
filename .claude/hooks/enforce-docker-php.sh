@@ -1,30 +1,16 @@
 #!/usr/bin/env bash
 # Hook: PreToolUse on Bash
-# Reminds to use Docker for PHP/composer commands. The host has PHP 8.1, project needs 8.3+.
+# Reminds to run PHP and Composer in Docker: the host has PHP 8.1, the project pins PHP 8.4.
+# Looks only at the commands the shell would run (lib/command.py): a heredoc body or a quoted
+# commit message that mentions "composer" is not a command.
 
 set -euo pipefail
 
-INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
+COMMANDS=$(python3 "$(dirname "$0")/lib/command.py") || exit 0
+PROGRAMS=$(jq -r 'if type == "array" then .[].program else empty end' <<<"$COMMANDS")
 
-[ -z "$COMMAND" ] && exit 0
-
-# Allow commands that already use docker-compose or docker
-echo "$COMMAND" | grep -qE '^\s*(docker-compose|docker)\s' && exit 0
-
-# Allow make commands (they use docker internally)
-echo "$COMMAND" | grep -qE '^\s*(make|APP_ENV=\S+\s+make|PIM_CONTEXT=\S+\s+make)\s' && exit 0
-
-# Block direct PHP execution that should use Docker
-if echo "$COMMAND" | grep -qE '^\s*(php |vendor/bin/phpstan|vendor/bin/phpunit|tools/php-cs-fixer)\b'; then
-    echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"REMINDER: Use docker-compose run --rm php php <command> instead of running PHP directly. Host has PHP 8.1, project needs 8.3+."}}'
-    exit 0
-fi
-
-# Block ALL direct composer commands — must go through Docker
-if echo "$COMMAND" | grep -qE '^\s*composer\b'; then
-    echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"REMINDER: Use docker-compose run --rm php composer <command> instead of running composer directly. Host has PHP 8.1, project needs 8.3+."}}'
-    exit 0
+if grep -qxE 'php|composer|bin/console|vendor/bin/.+|tools/php-cs-fixer' <<<"$PROGRAMS"; then
+    echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"REMINDER: run PHP and Composer through Docker: docker-compose run --rm php php <command>, docker-compose run --rm php composer <command>. The host has PHP 8.1, the project needs 8.4."}}'
 fi
 
 exit 0
