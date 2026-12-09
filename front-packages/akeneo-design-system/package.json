@@ -86,6 +86,8 @@
   "resolutions": {
     "webpack-dev-middleware": "^7.4.6",
     "@types/react": "^18.3.0",
-    "@testing-library/dom": "9.3.4"
+    "@testing-library/dom": "9.3.4",
+    "**/@typescript-eslint/typescript-estree/minimatch": "^11.0.8",
+    "**/uuid": "^11.1.1"
   }
 }
