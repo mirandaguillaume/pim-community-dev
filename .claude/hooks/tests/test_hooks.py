@@ -26,7 +26,9 @@ git log --oneline -1"""
 def run_hook(name, command):
     event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": HOOKS,
              "tool_input": {"command": command}}
-    return subprocess.run([os.path.join(HOOKS, name)], input=json.dumps(event),
+    # A hook that times out does not block, so a slow hook is a failing hook: the timeout turns a
+    # quadratic regex (a 300 KB command once took minutes) into an error instead of a hang.
+    return subprocess.run([os.path.join(HOOKS, name)], input=json.dumps(event), timeout=10,
                           capture_output=True, text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": HOOKS})
 
 
@@ -106,6 +108,12 @@ class BlockProtectionBypassTest(unittest.TestCase):
             "curl -K req.cfg https://api.github.com/repos/o/r/rulesets",  # method hidden in a config file
             "gh api repos/o/r/rulesets/1 -H 'X-HTTP-Method-Override: PUT'",
             "ls  # rulesets",  # a keyword the parse cannot see is not a known read
+            'gh api repos/o/r/rulesets/1 "#" -X PUT',  # a quoted "#" is no comment to bash
+            "gh() { command gh api -X PUT \"$@\"; }; gh api repos/o/r/rulesets/1",  # shadowed gh
+            "GH_CONFIG_DIR=/tmp/x gh api repos/o/r/rulesets",
+            "export PATH=/tmp/evil:$PATH; gh api repos/o/r/rulesets",
+            # ~/.curlrc can set the method: curl is never a known read
+            "curl -s https://api.github.com/repos/o/r/rulesets",
         ]:
             with self.subTest(command=command):
                 self.assertTrue(self.blocked(command))
@@ -116,8 +124,9 @@ class BlockProtectionBypassTest(unittest.TestCase):
             "gh api repos/o/r/rulesets -X GET",
             "gh api repos/o/r/branches/master/protection/enforce_admins --jq .enabled",
             "gh ruleset list",
-            "curl -s https://api.github.com/repos/o/r/rulesets",
             "gh api repos/o/r/rulesets | jq '.[].id' && gh pr list",
+            # heredocs are stripped once: the second pass used to swallow every line after one
+            "cat <<EOF\nhello\nEOF\ngh api repos/o/r/rulesets",
             # Pushes are GitHub's to refuse (legacy protection, enforce_admins): not this hook's job,
             # and its old regex blocked any command with "master" anywhere after "git push".
             "git push -u origin feature && gh pr create --base master --fill",

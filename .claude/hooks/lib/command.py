@@ -50,31 +50,45 @@ def strip_heredoc_bodies(command: str) -> str:
 
 
 def simple_commands(command: str):
-    text = strip_heredoc_bodies(command).replace("\\\n", " ")
+    """The simple commands of a full command line, heredoc bodies removed."""
+    return lex_commands(strip_heredoc_bodies(command))
+
+
+def lex_commands(text: str, include_assignment_only: bool = False):
+    """Split text that has NO heredoc body left into simple commands.
+
+    Each is {"program", "argv", "assignments", "comment"}: `assignments` are the leading VAR=value
+    words, `comment` says a word starting with `#` cut the rest of the line. shlex cannot tell a
+    quoted "#" from a real comment, so callers that judge safety must not trust a command whose
+    `comment` is true. With include_assignment_only, a statement made only of assignments is kept,
+    with an empty program.
+    """
+    text = text.replace("\\\n", " ")
     # `<` and `>` are punctuation too, so that `2>&1` lexes as `2`, `>&`, `1` and its `&` is not
     # taken for the background operator.
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    # No shlex comments: shlex cuts `a#b` at the `#`, bash does not. A word starting with `#`
-    # starts a comment instead, handled below (a quoted "#x" is dropped too: callers that judge
-    # safety count what the parse could not see).
+    # No shlex comments: shlex cuts `a#b` at the `#`, bash does not.
     lexer.commenters = ""
 
-    commands, argv, in_comment = [], [], False
+    commands, argv, in_comment, commented = [], [], False, False
     for token in list(lexer) + ["\n"]:
         if token not in SEPARATORS:
-            in_comment = in_comment or token.startswith("#")
+            if not in_comment and token.startswith("#"):
+                in_comment = commented = True
             if not in_comment:
                 argv.append(token)
             continue
         if token == "\n":
             in_comment = False
+        assignments = []
         while argv and ASSIGNMENT.match(argv[0]):
-            argv.pop(0)
-        if argv:
-            commands.append({"program": argv[0], "argv": argv})
-        argv = []
+            assignments.append(argv.pop(0))
+        if argv or (assignments and include_assignment_only):
+            commands.append({"program": argv[0] if argv else "", "argv": argv,
+                             "assignments": assignments, "comment": commented})
+        argv, commented = [], False
     return commands
 
 

@@ -4,76 +4,66 @@
 Reads the PreToolUse hook JSON on stdin. Exit 2 = block, exit 0 = allow; the calling hook also blocks
 on any other exit status, so a crash fails closed.
 
-Fail-closed rule: block as soon as a keyword appears in the raw text or in any parsed argument
-(quotes removed), unless EVERY occurrence sits in a simple command recognised as a read:
-- `gh api`, `curl` or `wget` whose every option is in that tool's READ allowlist (an unknown,
-  abbreviated or config-file option means "not a read"), with no method but GET, no `$` or backtick;
+Fail-closed rule: once a keyword appears, in the raw text or in a parsed argument (quotes removed),
+the command is blocked unless EVERY occurrence sits in a recognised read:
+- `gh api` whose every option is in the read allowlist (unknown or abbreviated options are not
+  reads), with no method but GET, no `$` or backtick, no VAR= prefix and no comment cutting the line;
 - `gh ruleset list|view|check`.
-Heredoc bodies and `$(...)` / backticks inside arguments are judged as commands of their own.
-Prose naming these endpoints (a commit message, a PR body) is therefore blocked: pass it through a file.
+A line that also changes how later words run (an assignment, export, alias, a function definition,
+eval, source...) is blocked outright. Heredoc bodies and $(...) / backticks are judged as commands.
+curl and wget are never reads here: ~/.curlrc and ~/.wgetrc can change their method.
+Prose naming these endpoints (a commit message, a PR body) is blocked: pass it through a file.
 
-Scope: this stops an agent from changing protection by mistake or by a plain command. It cannot
-out-parse bash; a deliberately obfuscated command is out of reach of any keyword guard. Pushes to
-master are left to GitHub, which refuses them (legacy protection with enforce_admins).
+Scope: this catches a command that names these endpoints. It is not a sandbox: a script written
+earlier and run without naming them escapes any keyword guard. The real control is the token's scope.
+Pushes to master are left to GitHub, which refuses them (legacy protection with enforce_admins).
 """
 import json
 import re
 import sys
 
-from command import simple_commands, split_heredocs
+from command import lex_commands, split_heredocs
 
 KEYWORDS = re.compile(r"rulesets?\b|enforce_admins|/protection|BranchProtection|RepositoryRuleset", re.I)
 SUBSTITUTION = re.compile(r"\$\(|`")
+# The lookbehind starts a match only at the beginning of a word: without it, a long word made the
+# search quadratic (300 KB took minutes, and a hook that times out does not block).
+FUNCTION_DEFINITION = re.compile(r"(?<![\w.:-])[\w.:-]+\s*\(\s*\)|\bfunction\s+\S")
+SHELL_STATE = {"export", "declare", "typeset", "readonly", "local", "alias", "unalias", "hash", "enable",
+               "source", ".", "eval", "set", "setopt", "unsetopt", "shopt", "builtin", "trap", "unset"}
 
-# Options allowed in a read, per tool: (options without value, options taking a value).
-# Short options are single letters, as they appear inside a bundle such as -sSL.
-READ_OPTIONS = {
-    "gh": ({"--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"},
-           {"-q", "--jq", "-t", "--template", "-H", "--header", "--hostname", "--cache", "-X", "--method"}),
-    "curl": ({"-s", "--silent", "-S", "--show-error", "-L", "--location", "-f", "--fail", "-i", "--include",
-              "-I", "--head", "-q", "--compressed", "-v", "--verbose", "-k", "--insecure", "-N", "--no-buffer"},
-             {"-H", "--header", "-o", "--output", "-w", "--write-out", "-A", "--user-agent", "-m",
-              "--max-time", "--connect-timeout", "--retry", "-u", "--user", "-X", "--request"}),
-    "wget": ({"-q", "--quiet", "-nv", "--no-verbose", "-S", "--server-response", "--no-check-certificate"},
-             {"-O", "--output-document", "--header", "-T", "--timeout", "-t", "--tries", "-U", "--user-agent"}),
-}
-METHOD_OPTIONS = {"-X", "--method", "--request"}
+# gh api options allowed in a read: (without value, taking a value). Short ones may be bundled.
+NO_VALUE = {"--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"}
+WITH_VALUE = {"-q", "--jq", "-t", "--template", "-H", "--header", "--hostname", "--cache", "-X", "--method"}
 
 
-def read_options_ok(program, args):
-    """True if every option is allowed for a read and every method is GET."""
-    no_value, with_value = READ_OPTIONS[program]
+def read_options_ok(args):
+    """True if every gh api option is allowed for a read and every method is GET."""
     i = 0
     while i < len(args):
-        arg = args[i]
-        if arg == "--":
-            break
-        pairs = []
+        arg, pairs = args[i], []
         if arg.startswith("--"):
             name, eq, value = arg.partition("=")
-            if name in with_value and not eq:
+            if name in WITH_VALUE and not eq:
                 i += 1
                 value = args[i] if i < len(args) else ""
-            elif name not in no_value | with_value:
+            elif name not in NO_VALUE | WITH_VALUE:
                 return False
             pairs.append((name, value))
         elif arg.startswith("-") and len(arg) > 1:
-            if program == "wget" and arg in no_value | with_value:  # wget's -nv is not a bundle
-                bundle = [arg]
-            else:
-                bundle = ["-" + letter for letter in arg[1:]]
+            bundle = ["-" + letter for letter in arg[1:]]
             for j, flag in enumerate(bundle):
-                if flag in with_value:
+                if flag in WITH_VALUE:
                     rest = "".join(f[1:] for f in bundle[j + 1:])
                     if not rest:
                         i += 1
                         rest = args[i] if i < len(args) else ""
                     pairs.append((flag, rest))
                     break
-                if flag not in no_value:
+                if flag not in NO_VALUE:
                     return False
         for name, value in pairs:
-            if name in METHOD_OPTIONS and value.upper() != "GET":
+            if name in ("-X", "--method") and value.upper() != "GET":
                 return False
             if name in ("-H", "--header") and "override" in value.lower():
                 return False  # X-HTTP-Method-Override
@@ -81,19 +71,18 @@ def read_options_ok(program, args):
     return True
 
 
-def is_read(argv):
-    program, args = argv[0], argv[1:]
+def is_read(command):
+    argv = command["argv"]
+    if command["assignments"] or command["comment"] or argv[:1] != ["gh"]:
+        return False
+    args = argv[1:]
     if any("$" in arg or "`" in arg for arg in args):
         return False
-    if program == "gh" and args[:1] == ["ruleset"]:
+    if args[:1] == ["ruleset"]:
         return args[1:2] in (["list"], ["ls"], ["view"], ["check"])
-    if program == "gh":
-        if args[:1] != ["api"] or args[1:2] == ["graphql"]:
-            return False
-        args = args[1:]
-    if program not in READ_OPTIONS:
+    if args[:1] != ["api"] or args[1:2] == ["graphql"]:
         return False
-    return read_options_ok(program, args)
+    return read_options_ok(args[1:])
 
 
 def substitutions(token):
@@ -122,21 +111,26 @@ def blocked(raw):
     if any(blocked(body) for body in bodies):
         return True
     try:
-        commands = simple_commands(stripped)
+        commands = lex_commands(stripped, include_assignment_only=True)  # heredocs already gone
     except ValueError:
         return bool(KEYWORDS.search(stripped))
-    accounted = 0
-    for command in commands:
-        for token in command["argv"]:
+    words = [c["argv"] + c["assignments"] for c in commands]
+    for tokens in words:
+        for token in tokens:
             if SUBSTITUTION.search(token) and any(blocked(inner) for inner in substitutions(token)):
                 return True
-        found = len(KEYWORDS.findall(" ".join(command["argv"])))
-        if found and not is_read(command["argv"]):
-            return True
-        accounted += found
-    # A keyword in the raw text that no parsed command carries (an assignment, a comment, a word
-    # the parse cut) is not a known read.
-    return accounted < len(KEYWORDS.findall(stripped))
+    counts = [len(KEYWORDS.findall(" ".join(tokens))) for tokens in words]
+    raw_count = len(KEYWORDS.findall(stripped))
+    if raw_count == 0 and not any(counts):
+        return False
+    if (FUNCTION_DEFINITION.search(stripped)
+            or any(c["assignments"] or c["program"] in SHELL_STATE for c in commands)):
+        return True  # the line changes how its own words run: nothing in it is a known read
+    if any(found and not is_read(c) for c, found in zip(commands, counts)):
+        return True
+    # A keyword in the raw text that no parsed command carries (a comment, a word the parse cut)
+    # is not a known read.
+    return sum(counts) < raw_count
 
 
 def main():
