@@ -66,6 +66,10 @@ module.exports = {
     // Activity workspace dependencies: direct resolution to avoid sandbox symlink issues.
     // Deep path imports (e.g. legacy-bridge/tests/front/unit/utils) need explicit mapping.
     '^@akeneo-pim-community/legacy-bridge/(.*)$': `${LEGACY_BRIDGE_WORKSPACE}/$1`,
+    // The bare import too: through the workspace symlink it reached the ORIGINAL project, whose
+    // src/dependencies.ts is not the path mocks.js mocks (that one is mapped into the sandbox above), so
+    // the real module ran and failed on pim/form-builder (DQI renderDashboardWithProvider, #547).
+    '^@akeneo-pim-community/legacy-bridge$': `${LEGACY_BRIDGE_WORKSPACE}/src/index.ts`,
     '^@akeneo-pim-community/enrichment$': `${ENRICHMENT_WORKSPACE}/src/index.ts`,
     '^@akeneo-pim-community/enrichment/(.*)$': `${ENRICHMENT_WORKSPACE}/$1`,
   },
