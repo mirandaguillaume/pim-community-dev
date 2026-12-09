@@ -204,7 +204,7 @@
     "braces": "^3.0.3",
     "semver": "^7.5.4",
     "json5": "^2.2.3",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.0",
     "@stryker-mutator/core/minimatch": "~9.0.5",
     "@babel/traverse": "^7.23.2",
     "path-to-regexp": "^1.9.0",
@@ -212,6 +212,9 @@
     "@tootallnate/once": "^2.0.1",
     "postcss": "^8.5.23",
     "handlebars": "^4.7.10",
-    "websocket-driver": "^0.7.5"
+    "websocket-driver": "^0.8.0",
+    "qs": "^6.17.1",
+    "webpack-dev-server": "^5.2.6",
+    "**/@stryker-mutator/instrumenter/@babel/core": "^7.29.6"
   }
 }
