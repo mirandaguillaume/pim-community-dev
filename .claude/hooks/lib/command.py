@@ -60,8 +60,8 @@ def lex_commands(text: str, include_assignment_only: bool = False):
     Each is {"program", "argv", "assignments", "comment"}: `assignments` are the leading VAR=value
     words, `comment` says a word starting with `#` cut the rest of the line. shlex cannot tell a
     quoted "#" from a real comment, so callers that judge safety must not trust a command whose
-    `comment` is true. With include_assignment_only, a statement made only of assignments is kept,
-    with an empty program.
+    `comment` is true. With include_assignment_only, a statement made only of assignments or of a
+    comment is kept, with an empty program.
     """
     text = text.replace("\\\n", " ")
     # `<` and `>` are punctuation too, so that `2>&1` lexes as `2`, `>&`, `1` and its `&` is not
@@ -85,7 +85,7 @@ def lex_commands(text: str, include_assignment_only: bool = False):
         assignments = []
         while argv and ASSIGNMENT.match(argv[0]):
             assignments.append(argv.pop(0))
-        if argv or (assignments and include_assignment_only):
+        if argv or ((assignments or commented) and include_assignment_only):
             commands.append({"program": argv[0] if argv else "", "argv": argv,
                              "assignments": assignments, "comment": commented})
         argv, commented = [], False

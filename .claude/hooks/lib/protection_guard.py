@@ -126,6 +126,10 @@ def blocked(raw):
     if (FUNCTION_DEFINITION.search(stripped)
             or any(c["assignments"] or c["program"] in SHELL_STATE for c in commands)):
         return True  # the line changes how its own words run: nothing in it is a known read
+    if any(c["comment"] for c in commands):
+        # shlex cannot tell a quoted "#" from a comment, so what a comment cut is unknown. Comparing
+        # keyword totals is not enough: a keyword split by quotes elsewhere offsets the one cut here.
+        return True
     if any(found and not is_read(c) for c, found in zip(commands, counts)):
         return True
     # A keyword in the raw text that no parsed command carries (a comment, a word the parse cut)

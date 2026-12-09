@@ -109,6 +109,9 @@ class BlockProtectionBypassTest(unittest.TestCase):
             "gh api repos/o/r/rulesets/1 -H 'X-HTTP-Method-Override: PUT'",
             "ls  # rulesets",  # a keyword the parse cannot see is not a known read
             'gh api repos/o/r/rulesets/1 "#" -X PUT',  # a quoted "#" is no comment to bash
+            # a quote-split keyword in a read offset the keyword a "#" cut from the PUT
+            'gh api repos/o/r/rule"sets"; gh api -X PUT "#" repos/o/r/rulesets/1',
+            'gh api repos/o/r/rule"sets"\n# rulesets',
             "gh() { command gh api -X PUT \"$@\"; }; gh api repos/o/r/rulesets/1",  # shadowed gh
             "GH_CONFIG_DIR=/tmp/x gh api repos/o/r/rulesets",
             "export PATH=/tmp/evil:$PATH; gh api repos/o/r/rulesets",
