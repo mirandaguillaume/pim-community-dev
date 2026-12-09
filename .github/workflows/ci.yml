@@ -2563,8 +2563,11 @@ jobs:
           fi
 
           # Deduplicate
-          TEST_XML=$(echo "$TEST_XML" | sed 's|</directory>|\n|g' | sort -u | sed 's|$|</directory>|' | grep "suffix" | tr -d '\n')
+          TEST_XML=$(echo "$TEST_XML" | sed 's|</directory>|\n|g' | sort -u | sed 's|$|</directory>|' | { grep "suffix" || true; } | tr -d '\n')
 
+          # The `|| true` keeps this guard reachable: under `bash -e -o pipefail` a grep that matches nothing
+          # exits 1, and the assignment above then ended the step silently with that status, before the
+          # skip below could run (ClassificationBundle has no test directory at all, #547).
           [ -z "$TEST_XML" ] && echo "No test dir found for $SOURCE_DIR, skipping" && exit 0
 
           echo "Test dirs: $(echo "$TEST_XML" | grep -o '<directory' | wc -l)"
