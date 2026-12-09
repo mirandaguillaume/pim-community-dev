@@ -74,13 +74,16 @@ module.exports = {
   // it pulls in UIBundle (pim/form-builder), OroBundle (DataGrid), UserManagement
   // etc. that depend on legacy Backbone modules not available in the sandbox.
   testMatch: [
-    // DataQualityInsights — only reducer, fetcher, helper, domain tests.
-    // Component tests (Application/component/, Dashboard/, ProductEvaluationTab/)
-    // use @akeneo-pim-community/data-quality-insights via workspace symlinks
-    // that break in the Stryker sandbox (mock paths resolve to original project).
+    // DataQualityInsights — reducer, fetcher, helper, domain tests, plus the component tests listed below.
+    // Component tests were excluded in #145 (2026-04-17) because they import
+    // @akeneo-pim-community/data-quality-insights, which then resolved through the workspace symlink to the
+    // ORIGINAL project, not the sandbox. #154 (2026-04-29) added a moduleNameMapper for that package to
+    // <rootDir> in unit.jest.js, inherited here, which removes the symlink from the path. Component tests are
+    // admitted one by one as a PR needs them, rather than the whole tree at once.
     '<rootDir>/src/Akeneo/Pim/Automation/DataQualityInsights/**/infrastructure/**/*.unit.(ts|tsx)',
     '<rootDir>/src/Akeneo/Pim/Automation/DataQualityInsights/**/Application/helper/**/*.unit.(ts|tsx)',
     '<rootDir>/src/Akeneo/Pim/Automation/DataQualityInsights/**/Domain/**/*.unit.(ts|tsx)',
+    '<rootDir>/src/Akeneo/Pim/Automation/DataQualityInsights/tests/front/unit/Application/component/Dashboard/KeyIndicators/KeyIndicatorAbout*.unit.tsx',
     // Connectivity (dedicated tests/ directory with .test.ts pattern)
     `${CONNECTIVITY_FRONT}/tests/**/*.test.(ts|tsx)`,
     // MeasureBundle (co-located .test.ts)
