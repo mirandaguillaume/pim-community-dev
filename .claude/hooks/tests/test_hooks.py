@@ -84,22 +84,34 @@ class BlockProtectionBypassTest(unittest.TestCase):
     def test_writes_to_protection_or_rulesets_are_blocked(self):
         for command in [
             "gh api repos/o/r/rulesets/1 -X PUT --input rules.json",
-            "gh api repos/o/r/rulesets/1 -f enforcement=active",  # -f implies POST: this passed before
+            "gh api repos/o/r/rulesets/1 -f enforcement=active",  # -f implies POST: the old hook let it through
             "gh api --method DELETE repos/o/r/branches/master/protection",
+            "gh api -X GET -X PUT repos/o/r/rulesets/1",  # repeated method: the last one wins
+            "gh api graphql -f query='mutation { updateBranchProtectionRule(input: {}) { clientMutationId } }'",
             "curl -X DELETE https://api.github.com/repos/o/r/branches/master/protection",
+            "curl -sXPUT https://api.github.com/repos/o/r/rulesets/1",  # bundled short options
             "curl -d '{}' https://api.github.com/repos/o/r/rulesets",
             "python3 -c 'import requests; requests.put(\"https://api.github.com/repos/o/r/rulesets/1\")'",
+            # wrappers, substitutions and heredoc bodies hide what runs: anything not a known read blocks
+            "env gh api repos/o/r/rulesets/1 -X PUT",
+            "timeout 30 gh api repos/o/r/rulesets/1 -X PUT",
+            'echo "$(gh api repos/o/r/rulesets/1 -X PUT)"',
             'bash -c "gh api repos/o/r/rulesets/1 -X PUT --input r.json"',
+            "bash <<'EOF'\ngh api repos/o/r/rulesets/1 -X PUT\nEOF",
+            "U=repos/o/r/rulesets/1 && gh api $U -X PUT",
+            'gh api "repos/o/r/$NAME/rulesets"',  # a variable can change the target: not a known read
         ]:
             with self.subTest(command=command):
                 self.assertTrue(self.blocked(command))
 
-    def test_reads_and_prose_are_allowed(self):
+    def test_reads_are_allowed(self):
         for command in [
             "gh api repos/o/r/rulesets --jq '.[].name'",
+            "gh api repos/o/r/rulesets -X GET",
             "gh api repos/o/r/branches/master/protection/enforce_admins --jq .enabled",
+            "gh ruleset list",
             "curl -s https://api.github.com/repos/o/r/rulesets",
-            COMMIT_WITH_HEREDOC,
+            "gh api repos/o/r/rulesets | jq '.[].id' && gh pr list",
             # Pushes are GitHub's to refuse (legacy protection, enforce_admins): not this hook's job,
             # and its old regex blocked any command with "master" anywhere after "git push".
             "git push -u origin feature && gh pr create --base master --fill",
@@ -107,8 +119,20 @@ class BlockProtectionBypassTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(self.blocked(command))
 
+    def test_prose_mentioning_them_is_blocked_put_it_in_a_file(self):
+        # Fail-closed trade-off: a heredoc body may feed a shell, so it is not exempt.
+        self.assertTrue(self.blocked(COMMIT_WITH_HEREDOC))
+        self.assertTrue(self.blocked('git commit -m "drop the rulesets note"'))
+        self.assertFalse(self.blocked("git commit -F /tmp/message.txt"))
+
     def test_unparsable_command_mentioning_protection_fails_closed(self):
         self.assertTrue(self.blocked("gh api repos/o/r/rulesets/1 -X PUT 'unterminated"))
+
+    def test_commands_beyond_the_argument_size_limit_are_still_judged(self):
+        # The hook JSON used to go through argv: past 128 KiB python could not start and the hook let it pass.
+        padding = "x" * 300_000
+        self.assertTrue(self.blocked(f"gh api repos/o/r/rulesets/1 -X PUT -f note={padding}"))
+        self.assertFalse(self.blocked(f"echo {padding} > /dev/null && gh api repos/o/r/rulesets"))
 
 
 if __name__ == "__main__":
