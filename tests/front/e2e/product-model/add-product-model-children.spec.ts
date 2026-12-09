@@ -1,4 +1,4 @@
-import type {APIResponse, Locator, Page, Response as PageResponse} from '@playwright/test';
+import type {APIResponse, Locator, Page, Request, Response as PageResponse} from '@playwright/test';
 import {test, expect} from '../fixtures/coverage-fixture';
 import {
   login,
@@ -314,7 +314,24 @@ async function confirmChildCreation(
   } catch {
     body = null;
   }
-  return {response, text, body, payload: response.request().postDataJSON()};
+  return {response, text, body, payload: postedJson(response.request())};
+}
+
+/**
+ * The JSON the modal posted. saveProductModelChild sends a JSON string through jQuery with jQuery's default
+ * Content-Type, application/x-www-form-urlencoded, so Playwright's postDataJSON() form-decodes it and returns
+ * {"<the whole JSON>": ""}: every value lookup on it is undefined. Read the raw body and parse it as JSON instead.
+ */
+function postedJson(request: Request): any {
+  const raw = request.postData();
+  if (raw === null) {
+    throw new Error(`${request.method()} ${request.url()} posted no body`);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`${request.method()} ${request.url()} posted a body that is not JSON: ${raw}`);
+  }
 }
 
 /**
